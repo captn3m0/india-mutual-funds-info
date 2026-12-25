@@ -6,18 +6,25 @@ from ..parse import find_header, map_columns, num, parse_sheet, text, workbooks
 AMC = "Sundaram Mutual Fund"
 SLUG = "sundaram"
 BASE = "https://www.sundarammutual.com"
-API = BASE + "/ajax/Modules_Disclosure_Monthly_Fortnightly_Adhoc_Portfolios,App_Web_00rybqzs.ashx"
+PAGE = BASE + "/Monthly-Fortnightly-Adhoc-Portfolios"
+# The App_Web_ suffix is regenerated on every site deploy, so read the current one from the page
+API_RE = re.compile(r"/ajax/Modules_Disclosure_Monthly_Fortnightly_Adhoc_Portfolios,App_Web_\w+\.ashx")
 LINK = re.compile(r"href=\\?'([^'\\]+)\\?'[^>]*>(?:<i[^>]*></i>)?([^<]+)</a>")
 
 
 def list_disclosures(session):
-    r = session.post(f"{API}?_method=GetCategory&_session=no", data={"Catid": "Monthly"}, timeout=120)
+    m = API_RE.search(session.get(PAGE, timeout=120).text)
+    if not m:
+        raise RuntimeError(f"Sundaram disclosure endpoint not found on {PAGE}")
+    r = session.post(f"{BASE}{m.group(0)}?_method=GetCategory&_session=no", data={"Catid": "Monthly"}, timeout=120)
     seen = set()
     for href, label in LINK.findall(r.text):
         period = parse_period(label)
         if period and href not in seen and re.search(r"\.xlsx?$", href, re.I):
             seen.add(href)
             yield Disclosure(amc=SLUG, period=period, url=BASE + href, scheme=label.split(" - ")[0].replace("Monthly Portfolio Disclosure", "").strip())
+    if not seen:
+        raise RuntimeError(f"No Sundaram disclosures listed by {m.group(0)}")
 
 
 JUNK_RE = re.compile(r"^(index|scheme riskometer|back to index|\(.*\))$", re.I)
